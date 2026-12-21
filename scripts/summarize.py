@@ -10,9 +10,9 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--es-run", type=int, default=1)
+ap.add_argument("--day", default="20261218", help="tanggal run, format YYYYMMDD")
 ARGS = ap.parse_args()
-SUF = "" if ARGS.es_run == 1 else f"_run{ARGS.es_run}"
+SUF = "" if ARGS.day == "20261218" else f"_{ARGS.day}"
 RAW, OUT, FIG = Path("results/raw"), Path(f"results/summary{SUF}"), Path(f"figures{SUF}")
 OUT.mkdir(parents=True, exist_ok=True)
 FIG.mkdir(exist_ok=True)
@@ -21,8 +21,7 @@ OPS = ["read", "filter", "agg", "update"]
 
 
 def folders(db):
-    lst = sorted(p for p in RAW.glob(f"{db}_*") if p.is_dir())
-    return [lst[ARGS.es_run - 1]] if db == "es" and len(lst) >= ARGS.es_run else lst
+    return sorted(p for p in RAW.glob(f"{db}_{ARGS.day}_*") if p.is_dir())
 
 
 def concat(db, name):
