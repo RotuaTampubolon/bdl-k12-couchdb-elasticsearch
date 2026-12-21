@@ -1,0 +1,31 @@
+services:
+  couchdb:
+    image: couchdb:3.5.3
+    container_name: bench-couchdb
+    profiles: ["couchdb"]
+    environment:
+      COUCHDB_USER: ${COUCHDB_USER}
+      COUCHDB_PASSWORD: ${COUCHDB_PASSWORD}
+    ports: ["127.0.0.1:5984:5984"]
+    volumes: ["couchdb_data:/opt/couchdb/data"]
+    cpus: 2
+    mem_limit: 4g
+    memswap_limit: 4g
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+    container_name: bench-es
+    profiles: ["elasticsearch"]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms2g -Xmx2g"
+    ports: ["127.0.0.1:9200:9200"]
+    volumes: ["es_data:/usr/share/elasticsearch/data"]
+    cpus: 2
+    mem_limit: 4g
+    memswap_limit: 4g
+
+volumes:
+  couchdb_data:
+  es_data:
