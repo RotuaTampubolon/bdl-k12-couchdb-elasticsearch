@@ -2,14 +2,18 @@
 
 python scripts/summarize.py
 """
-import hashlib, re
+import argparse, hashlib, re
 from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
-RAW, OUT, FIG = Path("results/raw"), Path("results/summary"), Path("figures")
+ap = argparse.ArgumentParser()
+ap.add_argument("--es-run", type=int, default=1)
+ARGS = ap.parse_args()
+SUF = "" if ARGS.es_run == 1 else f"_run{ARGS.es_run}"
+RAW, OUT, FIG = Path("results/raw"), Path(f"results/summary{SUF}"), Path(f"figures{SUF}")
 OUT.mkdir(parents=True, exist_ok=True)
 FIG.mkdir(exist_ok=True)
 DBS = {"couchdb": "CouchDB", "es": "Elasticsearch"}
@@ -17,7 +21,8 @@ OPS = ["read", "filter", "agg", "update"]
 
 
 def folders(db):
-    return sorted(p for p in RAW.glob(f"{db}_*") if p.is_dir())
+    lst = sorted(p for p in RAW.glob(f"{db}_*") if p.is_dir())
+    return [lst[ARGS.es_run - 1]] if db == "es" and len(lst) >= ARGS.es_run else lst
 
 
 def concat(db, name):

@@ -100,6 +100,8 @@ def load(s, keep):
         t = time.perf_counter()
         r = call(s, "POST", path, data=data, headers={"Content-Type": ctype})
         total += time.perf_counter() - t
+        if time.perf_counter() - t > 5:
+            print(f"  SLOW bulk batch: {time.perf_counter() - t:.1f} s at {datetime.now():%H:%M:%S}", flush=True)
         res = r.json()
         if COUCH:
             bad = [x for x in res if "error" in x]
@@ -186,7 +188,10 @@ def run(fn, items, threads):
             local.s = new_session()
         t = time.perf_counter()
         fn(local.s, item)
-        return (time.perf_counter() - t) * 1000
+        took = (time.perf_counter() - t) * 1000
+        if took > 1000:
+            print(f"  SLOW {phase}: {took:.0f} ms at {datetime.now():%H:%M:%S}", flush=True)
+        return took
 
     start = time.perf_counter()
     with ThreadPoolExecutor(threads) as ex:
@@ -201,8 +206,14 @@ def pct(values, q):
 
 def sizes(s):
     if not COUCH:
-        st = call(s, "GET", "/bench/_stats/store").json()
-        return st["_all"]["total"]["store"]["size_in_bytes"]
+        last = None
+        for _ in range(30):  # wait until the size is stable
+            now = call(s, "GET", "/bench/_stats/store").json()["_all"]["total"]["store"]["size_in_bytes"]
+            if now == last:
+                return now
+            last = now
+            time.sleep(2)
+        return last
     total = call(s, "GET", "/bench").json()["sizes"]["file"]
     for d in ("filter", "agg"):
         total += call(s, "GET", f"/bench/_design/{d}/_info").json()["view_index"]["sizes"]["file"]
