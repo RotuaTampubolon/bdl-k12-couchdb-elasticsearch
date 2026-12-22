@@ -16,47 +16,26 @@ p.add_argument("--reps", type=int, default=5)
 p.add_argument("--ops", type=int, default=10000, help="reads and updates per run")
 p.add_argument("--queries", type=int, default=1000, help="filter and agg per run")
 p.add_argument("--concurrency", default="1,8")
-p.add_argument("--start-rep", type=int, default=1, help="resume from this repetition")
 p.add_argument("--couch-url", default="http://127.0.0.1:5984")
 p.add_argument("--es-url", default="http://127.0.0.1:9200")
-p.add_argument("--out", default="results/v2")
 a = p.parse_args()
 COUCH = a.db == "couchdb"
 URL = a.couch_url if COUCH else a.es_url
 CONTAINER = "bench-couchdb" if COUCH else "bench-es"
 
 
-RELOGINS = 0
-
-
-def login(s):
-    env = dict(l.split("=", 1) for l in Path(".env").read_text().split() if "=" in l)
-    s.cookies.clear()
-    s.post(URL + "/_session", json={"name": env["COUCHDB_USER"],
-           "password": env["COUCHDB_PASSWORD"]}).raise_for_status()
-
-
 def new_session():
     s = requests.Session()
     s.trust_env = False  # ignore system proxy
     if COUCH:  # session cookie, not basic auth per request
-        login(s)
+        env = dict(l.split("=", 1) for l in Path(".env").read_text().split() if "=" in l)
+        s.post(URL + "/_session", json={"name": env["COUCHDB_USER"],
+               "password": env["COUCHDB_PASSWORD"]}).raise_for_status()
     return s
 
 
-def send(s, method, path, **kw):
-    global RELOGINS
-    r = s.request(method, URL + path, **kw)
-    if COUCH and r.status_code == 401:  # session cookie rejected: log in again, retry once
-        RELOGINS += 1
-        print(f"  note: 401 on {method} {path}, logging in again (#{RELOGINS})", flush=True)
-        login(s)
-        r = s.request(method, URL + path, **kw)
-    return r
-
-
 def call(s, method, path, ok=(200, 201, 202), **kw):
-    r = send(s, method, path, **kw)
+    r = s.request(method, URL + path, **kw)
     if r.status_code not in ok:
         raise RuntimeError(f"{method} {path} -> {r.status_code}: {r.text[:300]}")
     return r
@@ -101,8 +80,6 @@ def load(s, keep):
         t = time.perf_counter()
         r = call(s, "POST", path, data=data, headers={"Content-Type": ctype})
         total += time.perf_counter() - t
-        if time.perf_counter() - t > 5:
-            print(f"  SLOW bulk batch: {time.perf_counter() - t:.1f} s at {datetime.now():%H:%M:%S}", flush=True)
         res = r.json()
         if COUCH:
             bad = [x for x in res if "error" in x]
@@ -117,7 +94,7 @@ def load(s, keep):
 
 def retry(s, method, path, **kw):
     for _ in range(360):
-        r = send(s, method, path, **kw)
+        r = s.request(method, URL + path, **kw)
         if r.status_code == 200:
             return r
         time.sleep(5)
@@ -189,10 +166,7 @@ def run(fn, items, threads):
             local.s = new_session()
         t = time.perf_counter()
         fn(local.s, item)
-        took = (time.perf_counter() - t) * 1000
-        if took > 1000:
-            print(f"  SLOW {phase}: {took:.0f} ms at {datetime.now():%H:%M:%S}", flush=True)
-        return took
+        return (time.perf_counter() - t) * 1000
 
     start = time.perf_counter()
     with ThreadPoolExecutor(threads) as ex:
@@ -207,14 +181,8 @@ def pct(values, q):
 
 def sizes(s):
     if not COUCH:
-        last = None
-        for _ in range(30):  # wait until the size is stable
-            now = call(s, "GET", "/bench/_stats/store").json()["_all"]["total"]["store"]["size_in_bytes"]
-            if now == last:
-                return now
-            last = now
-            time.sleep(2)
-        return last
+        st = call(s, "GET", "/bench/_stats/store").json()
+        return st["_all"]["total"]["store"]["size_in_bytes"]
     total = call(s, "GET", "/bench").json()["sizes"]["file"]
     for d in ("filter", "agg"):
         total += call(s, "GET", f"/bench/_design/{d}/_info").json()["view_index"]["sizes"]["file"]
@@ -225,7 +193,6 @@ def compact(s):
     if not COUCH:
         call(s, "POST", "/bench/_forcemerge?max_num_segments=1")
         call(s, "POST", "/bench/_flush")
-        call(s, "POST", "/bench/_refresh")  # lepaskan segmen lama sebelum diukur
         return
     paths = ["/bench/_compact", "/bench/_compact/filter", "/bench/_compact/agg"]
     for path in paths:
@@ -237,7 +204,7 @@ def compact(s):
         time.sleep(5)
 
 
-out = Path(a.out) / f"{a.db}_{datetime.now():%Y%m%d_%H%M%S}"
+out = Path("results/raw") / f"{a.db}_{datetime.now():%Y%m%d_%H%M%S}"
 out.mkdir(parents=True)
 (out / "args.json").write_text(json.dumps(vars(a)))
 
@@ -272,7 +239,7 @@ with open(a.data, encoding="utf-8") as fh:
 ids = [f"news-{i:06d}" for i in range(n)]
 ops = min(a.ops, n)
 
-for rep in range(a.start_rep, a.reps + 1):
+for rep in range(1, a.reps + 1):
     rng = random.Random(1000 + rep)  # same workload for both databases
     levels = [int(c) for c in a.concurrency.split(",")]
     reads = {c: rng.choices(ids, k=ops) for c in levels}
@@ -313,20 +280,17 @@ for rep in range(a.start_rep, a.reps + 1):
     for fn in (do_filter, do_agg):
         run(fn, [(rng.choice(CATS), rng.randint(100, 300)) for _ in range(50)], 4)
 
-    # All read-only phases run before any update. Otherwise CouchDB refreshes its
-    # indexes inside the first queries that follow the updates (protocol v1 flaw).
-    plan = [(c, name, fn, items) for c in levels for name, fn, items in
-            (("read", read, reads[c]), ("filter", do_filter, qs[c]), ("agg", do_agg, qs[c]))]
-    plan += [(c, "update", update, upds[c]) for c in levels]
-    for c, name, fn, items in plan:
-        phase = f"rep{rep}-{name}-c{c}"
-        secs, lat = run(fn, items, c)
-        (out / f"lat_{name}_c{c}_rep{rep}.csv").write_text("\n".join(map(str, lat)))
-        row = {"db": a.db, "rep": rep, "op": name, "concurrency": c, "n": len(lat),
-               "seconds": secs, "ops_per_s": len(lat) / secs, "avg_ms": sum(lat) / len(lat),
-               "p95_ms": pct(lat, 95), "p99_ms": pct(lat, 99), "max_ms": max(lat)}
-        save("summary.csv", row)
-        print(f"  {name:6} c={c}: {row['ops_per_s']:.0f} ops/s, avg {row['avg_ms']:.2f} ms, "
-              f"p99 {row['p99_ms']:.2f} ms", flush=True)
+    for c in levels:
+        for name, fn, items in (("read", read, reads[c]), ("filter", do_filter, qs[c]),
+                                ("agg", do_agg, qs[c]), ("update", update, upds[c])):
+            phase = f"rep{rep}-{name}-c{c}"
+            secs, lat = run(fn, items, c)
+            (out / f"lat_{name}_c{c}_rep{rep}.csv").write_text("\n".join(map(str, lat)))
+            row = {"db": a.db, "rep": rep, "op": name, "concurrency": c, "n": len(lat),
+                   "seconds": secs, "ops_per_s": len(lat) / secs, "avg_ms": sum(lat) / len(lat),
+                   "p95_ms": pct(lat, 95), "p99_ms": pct(lat, 99)}
+            save("summary.csv", row)
+            print(f"  {name:6} c={c}: {row['ops_per_s']:.0f} ops/s, avg {row['avg_ms']:.2f} ms, "
+                  f"p99 {row['p99_ms']:.2f} ms", flush=True)
 
-print("Done:", out, "| re-logins:", RELOGINS)
+print("Done:", out)

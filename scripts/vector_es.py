@@ -70,13 +70,15 @@ for rep in range(1, a.reps + 1):
     call("POST", "/bench_vec/_forcemerge?max_num_segments=1")
     call("POST", "/bench_vec/_refresh")
     size = call("GET", "/bench_vec/_stats/store")["_all"]["total"]["store"]["size_in_bytes"]
-    for nc in map(int, a.candidates.split(",")):
+    levels = [int(c) for c in a.candidates.split(",")]
+    for q in queries:  # pemanasan penuh sebelum mengukur
+        call("POST", "/bench_vec/_search", json={"size": a.k, "_source": False, "knn": {
+             "field": "embedding", "query_vector": q, "k": a.k, "num_candidates": max(levels)}})
+    for nc in random.Random(rep).sample(levels, len(levels)):  # urutan diacak per ulangan
         def search(q):
             return call("POST", "/bench_vec/_search", json={"size": a.k, "_source": False,
                         "knn": {"field": "embedding", "query_vector": q, "k": a.k,
                                 "num_candidates": nc}})
-        for q in queries[:100]:  # warm-up
-            search(q)
         lat, hits = [], 0
         for q, gt in zip(queries, truth):
             t = time.perf_counter()
