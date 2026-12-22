@@ -36,6 +36,20 @@ Tunggu database siap sebelum menjalankan skrip. Perhatian: skrip menghapus lalu 
 
 Hasil tersimpan di `results/summary_20261221/` dan `figures_20261221/`.
 
+## Protokol v2 (dipakai untuk laporan)
+Jalankan dengan Docker aktif, laptop tercolok listrik, dan aplikasi berat ditutup:
+
+    .\.venv\Scripts\python scripts/run_all.py --data data/agnews_127600.jsonl --reps 5
+
+Kedua database diselang-seling, semua operasi baca selesai sebelum update, dan spesifikasi mesin dicatat.
+Hasil: `results/v2/`, `results/summary_v2/`, `figures_v2/`.
+
+Pencarian vektor (Elasticsearch saja):
+
+    docker compose --profile elasticsearch up -d
+    .\.venv\Scripts\python scripts/vector_es.py --data data/agnews_127600.jsonl
+
 ## Catatan hasil
-- Hasil utama: run 21 Desember 2026 (CouchDB 3 ulangan, Elasticsearch 5 ulangan).
+- Protokol v1 (18 dan 21 Desember) disimpan sebagai riwayat; urutan fasenya membuat indeks CouchDB diperbarui di tengah pengukuran.
+- Run v1 21 Desember 2026 (CouchDB 3 ulangan, Elasticsearch 5 ulangan).
 - Run 18 Desember tetap disimpan; ada jeda ekstrem pada update Elasticsearch.

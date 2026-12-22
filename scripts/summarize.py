@@ -11,9 +11,13 @@ import pandas as pd
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--day", default="20261218", help="tanggal run, format YYYYMMDD")
+ap.add_argument("--raw", default="results/raw", help="folder hasil mentah")
 ARGS = ap.parse_args()
-SUF = "" if ARGS.day == "20261218" else f"_{ARGS.day}"
-RAW, OUT, FIG = Path("results/raw"), Path(f"results/summary{SUF}"), Path(f"figures{SUF}")
+V2 = Path(ARGS.raw).name == "v2"
+if V2:
+    ARGS.day = "*"  # semua sesi v2 digabung
+SUF = "_v2" if V2 else "" if ARGS.day == "20261218" else f"_{ARGS.day}"
+RAW, OUT, FIG = Path(ARGS.raw), Path(f"results/summary{SUF}"), Path(f"figures{SUF}")
 OUT.mkdir(parents=True, exist_ok=True)
 FIG.mkdir(exist_ok=True)
 DBS = {"couchdb": "CouchDB", "es": "Elasticsearch"}
