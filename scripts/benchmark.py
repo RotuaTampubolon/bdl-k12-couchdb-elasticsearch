@@ -19,6 +19,7 @@ p.add_argument("--concurrency", default="1,8")
 p.add_argument("--start-rep", type=int, default=1, help="resume from this repetition")
 p.add_argument("--couch-url", default="http://127.0.0.1:5984")
 p.add_argument("--es-url", default="http://127.0.0.1:9200")
+p.add_argument("--out", default="results/v2")
 a = p.parse_args()
 COUCH = a.db == "couchdb"
 URL = a.couch_url if COUCH else a.es_url
@@ -224,6 +225,7 @@ def compact(s):
     if not COUCH:
         call(s, "POST", "/bench/_forcemerge?max_num_segments=1")
         call(s, "POST", "/bench/_flush")
+        call(s, "POST", "/bench/_refresh")  # lepaskan segmen lama sebelum diukur
         return
     paths = ["/bench/_compact", "/bench/_compact/filter", "/bench/_compact/agg"]
     for path in paths:
@@ -235,7 +237,7 @@ def compact(s):
         time.sleep(5)
 
 
-out = Path("results/raw") / f"{a.db}_{datetime.now():%Y%m%d_%H%M%S}"
+out = Path(a.out) / f"{a.db}_{datetime.now():%Y%m%d_%H%M%S}"
 out.mkdir(parents=True)
 (out / "args.json").write_text(json.dumps(vars(a)))
 
@@ -311,17 +313,20 @@ for rep in range(a.start_rep, a.reps + 1):
     for fn in (do_filter, do_agg):
         run(fn, [(rng.choice(CATS), rng.randint(100, 300)) for _ in range(50)], 4)
 
-    for c in levels:
-        for name, fn, items in (("read", read, reads[c]), ("filter", do_filter, qs[c]),
-                                ("agg", do_agg, qs[c]), ("update", update, upds[c])):
-            phase = f"rep{rep}-{name}-c{c}"
-            secs, lat = run(fn, items, c)
-            (out / f"lat_{name}_c{c}_rep{rep}.csv").write_text("\n".join(map(str, lat)))
-            row = {"db": a.db, "rep": rep, "op": name, "concurrency": c, "n": len(lat),
-                   "seconds": secs, "ops_per_s": len(lat) / secs, "avg_ms": sum(lat) / len(lat),
-                   "p95_ms": pct(lat, 95), "p99_ms": pct(lat, 99)}
-            save("summary.csv", row)
-            print(f"  {name:6} c={c}: {row['ops_per_s']:.0f} ops/s, avg {row['avg_ms']:.2f} ms, "
-                  f"p99 {row['p99_ms']:.2f} ms", flush=True)
+    # All read-only phases run before any update. Otherwise CouchDB refreshes its
+    # indexes inside the first queries that follow the updates (protocol v1 flaw).
+    plan = [(c, name, fn, items) for c in levels for name, fn, items in
+            (("read", read, reads[c]), ("filter", do_filter, qs[c]), ("agg", do_agg, qs[c]))]
+    plan += [(c, "update", update, upds[c]) for c in levels]
+    for c, name, fn, items in plan:
+        phase = f"rep{rep}-{name}-c{c}"
+        secs, lat = run(fn, items, c)
+        (out / f"lat_{name}_c{c}_rep{rep}.csv").write_text("\n".join(map(str, lat)))
+        row = {"db": a.db, "rep": rep, "op": name, "concurrency": c, "n": len(lat),
+               "seconds": secs, "ops_per_s": len(lat) / secs, "avg_ms": sum(lat) / len(lat),
+               "p95_ms": pct(lat, 95), "p99_ms": pct(lat, 99), "max_ms": max(lat)}
+        save("summary.csv", row)
+        print(f"  {name:6} c={c}: {row['ops_per_s']:.0f} ops/s, avg {row['avg_ms']:.2f} ms, "
+              f"p99 {row['p99_ms']:.2f} ms", flush=True)
 
 print("Done:", out, "| re-logins:", RELOGINS)
