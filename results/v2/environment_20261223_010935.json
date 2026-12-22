@@ -1,0 +1,16 @@
+{
+  "host_os": "Windows-11-10.0.26300-SP0",
+  "host_cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
+  "host_logical_cpus": 12,
+  "python": "3.14.2",
+  "docker_version": "29.10.2",
+  "docker_cpus": 12,
+  "docker_memory_bytes": 8169197568,
+  "args": {
+    "data": "data/agnews_127600.jsonl",
+    "reps": 5,
+    "ops": 10000,
+    "queries": 1000
+  },
+  "host_ram_bytes": "16857817088"
+}

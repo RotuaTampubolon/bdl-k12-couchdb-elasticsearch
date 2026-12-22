@@ -1,0 +1,1 @@
+{"db": "couchdb", "data": "data/agnews_127600.jsonl", "reps": 1, "ops": 10000, "queries": 1000, "concurrency": "1,8", "start_rep": 1, "couch_url": "http://127.0.0.1:5984", "es_url": "http://127.0.0.1:9200", "out": "results/v2"}
