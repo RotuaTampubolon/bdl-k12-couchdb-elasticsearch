@@ -15,41 +15,35 @@ AG News (`fancyzhx/ag_news`, 127.600 record) dengan embedding `all-MiniLM-L6-v2`
 
 Cocokkan hasil `Get-FileHash data\agnews_127600.jsonl` dengan file `.sha256` di `data/`.
 
-## Benchmark (satu database pada satu waktu)
-CouchDB:
-
-    docker compose --profile couchdb up -d
-    .\.venv\Scripts\python scripts/benchmark.py --db couchdb --data data/agnews_127600.jsonl --reps 5
-    docker compose --profile couchdb down
-
-Elasticsearch:
-
-    docker compose --profile elasticsearch up -d
-    .\.venv\Scripts\python scripts/benchmark.py --db es --data data/agnews_127600.jsonl --reps 5
-    docker compose --profile elasticsearch down
-
-Tunggu database siap sebelum menjalankan skrip. Perhatian: skrip menghapus lalu membuat ulang database/index bernama `bench`.
-
-## Tabel dan grafik
-
-    .\.venv\Scripts\python scripts/summarize.py --day 20261221
-
-Hasil tersimpan di `results/summary_20261221/` dan `figures_20261221/`.
-
-## Protokol v2 (dipakai untuk laporan)
-Jalankan dengan Docker aktif, laptop tercolok listrik, dan aplikasi berat ditutup:
+## Menjalankan benchmark (protokol v2, dipakai untuk laporan)
+Docker aktif, laptop tercolok listrik, aplikasi berat ditutup. Skrip menghapus lalu membuat ulang database/index `bench`.
 
     .\.venv\Scripts\python scripts/run_all.py --data data/agnews_127600.jsonl --reps 5
 
 Kedua database diselang-seling, semua operasi baca selesai sebelum update, dan spesifikasi mesin dicatat.
-Hasil: `results/v2/`, `results/summary_v2/`, `figures_v2/`.
 
 Pencarian vektor (Elasticsearch saja):
 
     docker compose --profile elasticsearch up -d
     .\.venv\Scripts\python scripts/vector_es.py --data data/agnews_127600.jsonl
+    docker compose --profile elasticsearch down
+
+## Tabel dan grafik
+
+    .\.venv\Scripts\python scripts/summarize.py --raw results/v2
+
+`summarize.py` menulis tabel ke `results/summary_v2/` dan memanggil `plots.py` untuk grafik di `figures_v2/id` (laporan) dan `figures_v2/en` (paper).
+
+## Isi repo
+| Lokasi | Isi |
+|---|---|
+| `results/v2/` | Latensi mentah, memori, load, dan uji vektor (hasil utama) |
+| `results/summary_v2/`, `figures_v2/` | Tabel dan grafik hasil utama |
+| `docs/chatbot_architecture.png` | Rancangan usulan studi kasus chatbot; belum diimplementasikan atau diuji |
+| `results/raw/`, `results/pilot/`, `results/summary*/` lainnya, `figures*/` lainnya | Riwayat protokol v1 |
 
 ## Catatan hasil
-- Protokol v1 (18 dan 21 Desember) disimpan sebagai riwayat; urutan fasenya membuat indeks CouchDB diperbarui di tengah pengukuran.
-- Run v1 21 Desember 2026 (CouchDB 3 ulangan, Elasticsearch 5 ulangan).
-- Run 18 Desember tetap disimpan; ada jeda ekstrem pada update Elasticsearch.
+- Hasil utama: 23 Desember 2026, 5 ulangan per database.
+- Uji vektor: pakai folder `vector_es_*` terbaru. Folder pertama punya pemanasan yang kurang dan urutan tetap.
+- Perbaikan pencatat memori di `benchmark.py` belum diterapkan agar skrip sama dengan yang menghasilkan data.
+- Protokol v1 (18 dan 21 Desember) disimpan sebagai riwayat. Indeks CouchDB diperbarui di tengah pengukuran, dan run 18 Desember punya jeda ekstrem pada update Elasticsearch.

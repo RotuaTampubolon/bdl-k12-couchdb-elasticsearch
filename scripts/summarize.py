@@ -2,7 +2,7 @@
 
 python scripts/summarize.py
 """
-import argparse, hashlib, re
+import argparse, hashlib, re, subprocess, sys
 from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
@@ -112,6 +112,14 @@ if not found:
     print("tidak ada")
 
 # 6. charts
+if V2:  # grafik v2 dibuat oleh plots.py (titik per ulangan dan median)
+    for lang in ("id", "en"):
+        subprocess.run([sys.executable, str(Path(__file__).with_name("plots.py")), "--raw", str(RAW),
+                        "--lang", lang], check=True)
+    print(f"\nSelesai. Tabel di {OUT}, grafik di {FIG}.")
+    sys.exit()
+
+
 def bars(ax, metric, op_list, c, title, ylabel):
     width = 0.38
     for i, db in enumerate(DBS):
@@ -146,4 +154,4 @@ for ax, (col, title) in zip(axes, [("bulk_s", "Bulk load (s)"), ("queryable_s", 
     ax.set_title(title)
 fig.tight_layout()
 fig.savefig(FIG / "load_storage.png", dpi=150)
-print("\nSelesai. Tabel di results\\summary, grafik di figures.")
+print(f"\nSelesai. Tabel di {OUT}, grafik di {FIG}.")
